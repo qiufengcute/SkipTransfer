@@ -1,5 +1,11 @@
-import { getTransfers } from './tools.js';
+import { getTransfers } from './storage.js';
 import { parse } from './parseDSL.js';
+
+function firstParamValue(urlParams) {  
+    const first = urlParams.entries().next().value;
+    if (!first) return null;  
+    return first[1] === '' ? first[0] : first[1];  
+}
 
 chrome.runtime.onInstalled.addListener(() => {
     chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -54,7 +60,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
                 for (const p of result.param || []) {
                     try {
                         const parseResult = await parse(p, fullUrl, tabId);
-                        const paramValue = (parseResult === undefined) ? (p === '' ? [...urlParams.keys()][0] : urlParams.get(p)) : parseResult;
+                        const paramValue = (parseResult === undefined)  
+                            ? (p === '' ? firstParamValue(urlParams) : urlParams.get(p))  
+                            : parseResult;
                         if (paramValue) {
                             gotoUrl = paramValue;
                             break;
@@ -68,8 +76,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
             // 标准
             if (!gotoUrl) {
                 try {
-                    const parseResult = await parse(result.param, fullUrl, tabId);
-                    gotoUrl = (parseResult === undefined) ? (result.param === '' ? [...urlParams.keys()][0] : urlParams.get(result.param)) : parseResult;
+                    gotoUrl = (parseResult === undefined)  
+                        ? (result.param === '' ? firstParamValue(urlParams) : urlParams.get(result.param))  
+                        : parseResult;
                 } catch (e) {
                     console.log('[Service Worker] DSL Command parse error: ', e)
                 }

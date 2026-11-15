@@ -1,4 +1,4 @@
-import { getTransfers, setTransfers, getRedirectParams, getImgCache, setImgCache, clearAllImgCache } from './tools.js';
+import { getTransfers, setTransfers, getRedirectParams, getImgCache, setImgCache, clearAllImgCache } from './storage.js';
 
 const ui = {
     overlay: document.getElementById('modalOverlay'),
@@ -178,70 +178,86 @@ function blobToBase64(blob) {
 function setCardsIcon(transfers) {
     transfers.forEach(async (item, index) => {
         const iconElement = document.getElementById(`card-icon-${index}`);
+        if (!iconElement) return;
+
         iconElement.addEventListener('error', () => {
             iconElement.src = './imgs/error.png';
         });
-        if (iconElement) {
-            const url = item.homePage;
-            let result = await getImgCache(url);
-            let display = null;
 
-            if (!result) {
-                try {
-                    const response = await fetch(url, {
+        const url = item.homePage;
+        let result = await getImgCache(url);
+        let display = null;
+
+        if (!result) {
+            try {
+                const response = await fetch(url, {
+                    "headers": {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                    });
-                    const html = await response.text();
-
-                    const parser = new DOMParser();
-                    const doc = parser.parseFromString(html, 'text/html');
-
-                    const selectors = [
-                        'link[rel="icon"]',
-                        'link[rel="shortcut icon"]',
-                        'link[rel="apple-touch-icon"]',
-                        'link[rel="apple-touch-icon-precomposed"]'
-                    ];
-
-                    for (const selector of selectors) {
-                        const icon = doc.querySelector(selector);
-                        if (icon) {
-                            result = icon.getAttribute('href');
-                            break
-                        }
                     }
+                });
+                const html = await response.text();
 
-                    if (!result) result = 'favicon.ico';
-                } catch (e) {
-                    console.log('[Sidebar] On set cards icon, fetch html failed: ', e);
-                    result = 'favicon.ico';
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+
+                const selectors = [
+                    'link[rel="icon"]',
+                    'link[rel="shortcut icon"]',
+                    'link[rel="apple-touch-icon"]',
+                    'link[rel="apple-touch-icon-precomposed"]'
+                ];
+
+                for (const selector of selectors) {
+                    const icon = doc.querySelector(selector);
+                    if (icon) {
+                        result = icon.getAttribute('href');
+                        break
+                    }
                 }
-                result = new URL(result, url).href;
 
-                try {
-                    console.log('[Sidebar] Fetching icon from: ', result);
-                    const icon = await fetch(result, {
+                if (!result) result = 'favicon.ico';
+            } catch (e) {
+                console.log('[Sidebar] On set cards icon, fetch html failed: ', e);
+                result = 'favicon.ico';
+            }
+            result = new URL(result, url).href;
+
+            try {
+                console.log('[Sidebar] Fetching icon from: ', result);
+                const icon = await fetch(result, {
+                    "headers": {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                    });
-                    const blob = await icon.blob();
-
-                    if (blob.type.startsWith('image/')) {
-                        display = await blobToBase64(blob);
                     }
-                } catch (e) {
-                    console.log('[Sidebar] On set cards icon, get icon base64 text failed: ', e);
-                    result = null;
-                }
+                });
+                const blob = await icon.blob();
 
-                if (display) {
-                    setImgCache(url, display);
-                    result = display;
+                if (blob.type.startsWith('image/')) {
+                    display = await blobToBase64(blob);
                 }
+            } catch (e) {
+                console.log('[Sidebar] On set cards icon, get icon base64 text failed: ', e);
+                result = null;
             }
 
-            iconElement.src = result;
+            if (display) {
+                setImgCache(url, display);
+                result = display;
+            }
         }
+
+        iconElement.src = result;
     });
+}
+
+function escapeHtml(str) {
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    };
+    return str.replace(/[&<>"']/g, m => map[m]);
 }
 
 async function renderCards() {
@@ -258,7 +274,7 @@ async function renderCards() {
             <div class="transfer-card" data-index="${index}">
                 <div class="card-left">
                     <img width="20" id="card-icon-${index}" src="./imgs/loading.png" alt="site icon">
-                    <a href="${item.homePage || '#'}" class="card-name">${item.name || '未命名'}</a>
+                    <a href="${escapeHtml(item.homePage || '#')}" class="card-name">${escapeHtml(item.name || '未命名')}</a>
                 </div>
                 <div class="card-actions">
                     <button class="settings-btn" data-index="${index}" title="编辑"><i class="fas fa-cog"></i></button>
@@ -267,6 +283,16 @@ async function renderCards() {
             </div>
         `)
         .join('');
+    
+    document.querySelectorAll('a.card-name').forEach((link) => {
+        link.addEventListener('click', (event) => {
+            event.preventDefault();
+            const url = link.getAttribute('href');
+            if (url && url !== '#') {
+                window.open(url, '_blank');
+            }
+        });
+    });
 
     setCardsIcon(transfers);
     updateCount();

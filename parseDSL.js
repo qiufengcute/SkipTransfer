@@ -40,9 +40,7 @@ function runElementCommand(tabId, selector, selectorDataCommand) {
                             }
                         })
                     } else {
-                        result = data[0]?.getAttribute;
-                        if (result) result = result(selectorDataCommand);
-                        else result = null;
+                        result = data[0] ? data[0].getAttribute(selectorDataCommand) : null;
                     }
 
                     return {
@@ -53,16 +51,14 @@ function runElementCommand(tabId, selector, selectorDataCommand) {
                 },
                 args: [selector, selectorDataCommand]
             })
-            .then((results) => {
-                if (chrome.runtime.lastError) {
-                    resolve({
-                        ok: false,
-                        msg: chrome.runtime.lastError
-                    });
-                    return;
-                }
-                resolve(results[0].result)
-            });
+            .then((results) => {  
+                if (chrome.runtime.lastError) {  
+                    resolve({ ok: false, msg: chrome.runtime.lastError.message });  
+                    return;  
+                }  
+                resolve(results?.[0]?.result ?? { ok: false, msg: 'executeScript returned no result' });  
+            })  
+            .catch((e) => resolve({ ok: false, msg: String(e) }));
     });
 }
 
@@ -86,16 +82,17 @@ export async function parse(text, url, tabId) {
     // [Element(Query 选择器)] [Arg(名称)] [UrlArg()]  // Selector command / <Name> command
     // .属性名 .[HTML] .[JumpInit|属性名/[HTML]]       // Data command
     // => BASE64                                     // Last command
-    const match = text.trim().match(/^\[\s*(.*?)\s*\(\s*(.*?)\s*\)\s*\.\s*?(.*?)(?:\s*=>\s*(.*?))?\s*\]$/);
+    const match = text.trim().match(/^\[\s*(.*?)\s*\(\s*(.*?)\s*\)\s*\.?\s*?(.*?)(?:\s*=>\s*(.*?))?\s*\]$/);
     if (!match) throw new DSLParseError('Syntax analysis faild.');
     const selectorCommand = match[1].trim().toUpperCase();
     const selectorText = match[2].trim();
-    const selectorDataCommand = match[3].trim();
+    const selectorDataCommand = (match[3] || '').trim();
     const base64 = match[4];
     let isJumpInit = false;
     let data = null;
 
     if (selectorCommand === 'ELEMENT') {
+        if (!selectorDataCommand) throw new DSLParseError('Element command must have data command.');
         data = await runElementCommand(tabId, selectorText, selectorDataCommand);
         if (!data.ok) throw new DSLParseError(data.msg);
         isJumpInit = data.isJumpInit;
@@ -103,28 +100,29 @@ export async function parse(text, url, tabId) {
         console.log('[DSLParser] Element command run done, result: ', data);
     } else if (selectorCommand === 'ARG') {
         if (selectorDataCommand) throw new DSLParseError('Arg command cannot have data command.');
-        const urlParams = new URL(url).searchParams;
+        const urlParams = new URL("https://" + url).searchParams;
         if (selectorText === '') data = [...urlParams.keys()][0];
         else data = urlParams.get(selectorText);
         console.log('[DSLParser] Arg command run done, result: ', data);
     } else if (selectorCommand === 'URLARG') {
         if (selectorDataCommand) throw new DSLParseError('UrlArg command cannot have data command.');
-        const paths = new URL(url).pathname.split('/');
+        const paths = new URL("https://" + url).pathname.split('/');
         data = (paths[paths.length - 1] === '') ? paths[paths.length - 2] : paths[paths.length - 1];
         console.log('[DSLParser] UrlArg command run done, result: ', data);
     } else throw new DSLParseError('Selector command unknown');
 
     if (!data || isJumpInit) return null;
 
-    if (base64) {
-        const base64Command = base64.trim().toUpperCase();
-        if (base64Command !== 'BASE64') throw new DSLParseError('Last command only support BASE64');
-        try {
-            data = atob(data);
-            console.log('[DSLParser] BASE64 command run done, result: ', data);
-        } catch {
-            throw new DSLParseError('Last command error on running: data is not a BASE64 string');
-        }
+    if (base64) {  
+        const base64Command = base64.trim().toUpperCase();  
+        if (base64Command !== 'BASE64') throw new DSLParseError('Last command only support BASE64');  
+        try {  
+            const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));  
+            data = new TextDecoder('utf-8').decode(bytes);  
+            console.log('[DSLParser] BASE64 command run done, result: ', data);  
+        } catch {  
+            throw new DSLParseError('Last command error on running: data is not a BASE64 string');  
+        }  
     }
 
     return data || null;
