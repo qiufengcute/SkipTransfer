@@ -12,6 +12,13 @@
 >
 > ⚠️ 执行后将会清空你自定义的中转
 
+## 1.3.1 - 2026-12-20
+
+- [DSL] 新增 `text.length > 1000` 长度限制，超长 DSL 抛 `DSLParseError`
+- [DSL] 新增 `atob` padding 补全
+- [DSL] 新增 `atob` URL-safe 兼容
+- [Storage] 修复 `getIsFirst` 竞态问题
+
 ## 1.3.0 - 2026-11-15
 - [Service Worker] 修复 `SkipTransfer_First` 标志判断错误导致用户自定义规则每次都被默认规则覆盖的问题
 - [Service Worker] 修复向 DSL 解析器传入无协议 URL 导致 `Arg` / `UrlArg` 指令无法解析的问题
