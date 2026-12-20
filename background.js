@@ -1,10 +1,12 @@
 import { getTransfers } from './storage.js';
 import { parse } from './parseDSL.js';
+import { checkProtocol, addProtocol } from './tools.js';
 
 function firstParamValue(urlParams) {  
     const first = urlParams.entries().next().value;
-    if (!first) return null;  
-    return first[1] === '' ? first[0] : first[1];  
+    if (!first) return null;
+    const result = first[1] === '' ? first[0] : first[1];
+    return addProtocol(result);
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -13,7 +15,7 @@ chrome.runtime.onInstalled.addListener(() => {
 
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-    if (changeInfo.status === 'complete' && tab.url && tab.url !== 'about:blank') {
+    if (changeInfo.status === 'complete' && tab.url && (checkProtocol(tab.url))) {
         console.log('[Service Worker] 开始检测: ', tab.url);
 
         const transfers = await getTransfers();
@@ -36,10 +38,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
                         break;
                     }
                 }
-            }
-
-            // 标准
-            if (fullUrl.match(`^${t.url}$`)) {
+            } else if (fullUrl.match(`^${t.url}$`)) { // 标准
                 result = true;
             }
 
@@ -76,6 +75,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
             // 标准
             if (!gotoUrl) {
                 try {
+                    const parseResult = await parse(result.param, fullUrl, tabId);
                     gotoUrl = (parseResult === undefined)  
                         ? (result.param === '' ? firstParamValue(urlParams) : urlParams.get(result.param))  
                         : parseResult;

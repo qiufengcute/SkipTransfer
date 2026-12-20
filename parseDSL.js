@@ -1,3 +1,5 @@
+import { addProtocol } from './tools.js';
+
 function runElementCommand(tabId, selector, selectorDataCommand) {
     return new Promise((resolve) => {
         chrome.scripting
@@ -17,25 +19,28 @@ function runElementCommand(tabId, selector, selectorDataCommand) {
                         result = data[0]?.innerHTML;
                     } else if (selectorDataCommand.toUpperCase().startsWith('[JUMPINIT|')) {
                         isJumpInit = true;
-                        const initParamGroups = selectorDataCommand.substring(10, selectorDataCommand.length - 1).split('|');
+                        const initParamGroups = selectorDataCommand.substring('[JUMPINIT|'.length, selectorDataCommand.length - 1).split('|');
                         const gotoParam = initParamGroups[0];
                         const specialId = initParamGroups[1];
 
                         data.forEach((e) => {
                             let gotoUrl = null;
                             if (gotoParam.toUpperCase() === '[HTML]') {
-                                gotoUrl = e.innerHTML;
+                                gotoUrl = e.innerHTML.trim();
                             } else {
-                                gotoUrl = e.getAttribute(gotoParam);
+                                gotoUrl = e.getAttribute(gotoParam).trim();
                             }
 
-                            if (gotoUrl && (gotoUrl.startsWith('http://') || gotoUrl.startsWith('https://'))) {
+                            if (gotoUrl) {
+                                const finalUrl = (gotoUrl.startsWith("http://") || gotoUrl.startsWith("https://"))
+                                    ? gotoUrl
+                                    : "https://" + gotoUrl;
                                 e.addEventListener('click', (event) => {
                                     event.preventDefault();
                                     if (specialId === 'Anime') { // Anime 字幕论坛
                                         window.hideMenu("fwin_dialog", "dialog");
                                     }
-                                    window.open(gotoUrl, '_blank');
+                                    window.open(finalUrl, '_blank');
                                 })
                             }
                         })
@@ -75,14 +80,13 @@ export class DSLParseError extends Error {
 }
 
 export async function parse(text, url, tabId) {
-    if (!text.startsWith('[') || !text.endsWith(']')) {
-        return undefined;
-    }
+    if (!text.startsWith('[') || !text.endsWith(']')) return undefined;
+    if (text.length > 1000) throw new DSLParseError('DSL too long');
 
     // [Element(Query 选择器)] [Arg(名称)] [UrlArg()]  // Selector command / <Name> command
     // .属性名 .[HTML] .[JumpInit|属性名/[HTML]]       // Data command
     // => BASE64                                     // Last command
-    const match = text.trim().match(/^\[\s*(.*?)\s*\(\s*(.*?)\s*\)\s*\.?\s*?(.*?)(?:\s*=>\s*(.*?))?\s*\]$/);
+    const match = text.trim().match(/^\[\s*(.*?)\s*\(\s*(.*?)\s*\)\s*\.?\s*?(\s*.*?\s*)(?:\s*=>\s*(.*?))?\s*\]$/);
     if (!match) throw new DSLParseError('Syntax analysis faild.');
     const selectorCommand = match[1].trim().toUpperCase();
     const selectorText = match[2].trim();
@@ -100,13 +104,13 @@ export async function parse(text, url, tabId) {
         console.log('[DSLParser] Element command run done, result: ', data);
     } else if (selectorCommand === 'ARG') {
         if (selectorDataCommand) throw new DSLParseError('Arg command cannot have data command.');
-        const urlParams = new URL("https://" + url).searchParams;
+        const urlParams = new URL(addProtocol(url)).searchParams;
         if (selectorText === '') data = [...urlParams.keys()][0];
         else data = urlParams.get(selectorText);
         console.log('[DSLParser] Arg command run done, result: ', data);
     } else if (selectorCommand === 'URLARG') {
         if (selectorDataCommand) throw new DSLParseError('UrlArg command cannot have data command.');
-        const paths = new URL("https://" + url).pathname.split('/');
+        const paths = new URL(addProtocol(url)).pathname.split('/');
         data = (paths[paths.length - 1] === '') ? paths[paths.length - 2] : paths[paths.length - 1];
         console.log('[DSLParser] UrlArg command run done, result: ', data);
     } else throw new DSLParseError('Selector command unknown');
@@ -116,9 +120,11 @@ export async function parse(text, url, tabId) {
     if (base64) {  
         const base64Command = base64.trim().toUpperCase();  
         if (base64Command !== 'BASE64') throw new DSLParseError('Last command only support BASE64');  
-        try {  
-            const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));  
-            data = new TextDecoder('utf-8').decode(bytes);  
+        try {
+            const normalized = data.replace(/-/g, '+').replace(/_/g, '/');
+            const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+            const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+            data = new TextDecoder('utf-8').decode(bytes);
             console.log('[DSLParser] BASE64 command run done, result: ', data);  
         } catch {  
             throw new DSLParseError('Last command error on running: data is not a BASE64 string');  
